@@ -1,0 +1,35 @@
+name: Watch the bots
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'  # the check (GitHub may start it a few minutes late)
+    - cron: '30 3 1,15 * *' # keep-alive: GitHub pauses timed workflows in public repos after 60 days without activity
+  workflow_dispatch:       # "Run workflow" button: check right now
+
+permissions:
+  contents: read
+  actions: write # only for the keep-alive below
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check the bots
+        run: node check.mjs
+        env:
+          WATCHBOT_TOKEN: ${{ secrets.WATCHBOT_TOKEN }}
+          WATCHBOT_CONFIG: ${{ secrets.WATCHBOT_CONFIG }}
+      - name: Keep this workflow enabled
+        if: github.event.schedule == '30 3 1,15 * *'
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
