@@ -5,6 +5,7 @@ on:
     - cron: '*/5 * * * *'  # the check (GitHub may start it a few minutes late)
     - cron: '30 3 1,15 * *' # keep-alive: GitHub pauses timed workflows in public repos after 60 days without activity
   workflow_dispatch:       # "Run workflow" button: check right now
+# If the timers ever stop firing, push any change to this file: GitHub registers schedules on push.
 
 permissions:
   contents: read
