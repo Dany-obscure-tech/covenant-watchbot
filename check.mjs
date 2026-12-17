@@ -1,5 +1,5 @@
 // Covenant™ Watchbot: run by GitHub every 5 minutes (.github/workflows/watch.yml).
-// A main bot edits one status message every 2 minutes while it runs. If that message hasn't been edited for
+// A main bot edits one status message every 30 seconds while it runs. If that message hasn't been edited for
 // STALE_MINUTES, the main bots are down: give the emergency role to everyone with the moderator role and post
 // one alert. The main bot removes the role again once it is back. Needs only Manage Roles + View Channels,
 // plus Read Message History in the status channel and Send Messages in the alert channel.
@@ -9,7 +9,7 @@
 //   WATCHBOT_CONFIG  JSON: guildId, statusChannelId, alertChannelId, moderatorRoleId, emergencyRoleId, statusBotId
 // Logs say only what happened, never names or IDs (the run logs of a public repo are public).
 
-const STALE_MINUTES = 10;
+const STALE_MINUTES = 1; // test value (Dec 18 2026); normal: 10
 const API = 'https://discord.com/api/v10';
 const token = process.env.WATCHBOT_TOKEN;
 const config = JSON.parse(process.env.WATCHBOT_CONFIG || '{}');
@@ -49,8 +49,9 @@ if (!status) {
   process.exit(0);
 }
 const last = Date.parse(status.edited_timestamp ?? status.timestamp);
-const minutes = Math.round((Date.now() - last) / 60000);
-if (minutes < STALE_MINUTES) {
+const minutes = Math.max(1, Math.round((Date.now() - last) / 60000));
+const stale = Date.now() - last >= STALE_MINUTES * 60000;
+if (!stale) {
   console.log(`Bots online (status updated ${minutes} min ago).`);
   process.exit(0);
 }
