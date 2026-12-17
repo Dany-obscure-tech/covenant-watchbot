@@ -6,7 +6,8 @@
 //
 // Settings come from two repository secrets, so nothing about the server is in this public repo:
 //   WATCHBOT_TOKEN   the bot token
-//   WATCHBOT_CONFIG  JSON: guildId, statusChannelId, alertChannelId, moderatorRoleId, emergencyRoleId, statusBotId
+//   WATCHBOT_CONFIG  JSON: guildId, statusChannelId, alertChannelId, moderatorRoleId, emergencyRoleId, statusBotId,
+//                    optional: adminLogChannelId ("bots down" notice), modLogChannelIds (array: "emergency moderation started")
 // Logs say only what happened, never names or IDs (the run logs of a public repo are public).
 
 const STALE_MINUTES = 1; // test value (Dec 18 2026); normal: 10
@@ -105,3 +106,39 @@ await api('POST', `/channels/${config.alertChannelId}/messages`, {
   }],
 });
 console.log('Alert posted.');
+
+// Log it like the main bots log their own events. A missing channel or permission must not stop the rest.
+async function post(channelId, embed) {
+  try {
+    await api('POST', `/channels/${channelId}/messages`, { embeds: [embed], allowed_mentions: { parse: [] } });
+    return true;
+  } catch (err) {
+    console.log(`Could not post a log entry: ${err.message.slice(0, 200)}`);
+    return false;
+  }
+}
+const seen = Math.floor(last / 1000);
+if (config.adminLogChannelId && await post(config.adminLogChannelId, {
+  color: 0xED4245,
+  title: '🔴 Bots down',
+  description: 'Exodus stopped updating its status message in <#' + config.statusChannelId + '>, so the bots are offline. '
+    + `Covenant™ Watchbot gave <@&${config.emergencyRoleId}> to ${given.length} moderator${given.length === 1 ? '' : 's'}.`,
+  fields: [
+    { name: 'Went down', value: `about <t:${seen}:f> (<t:${seen}:R>)`, inline: true },
+    { name: 'Offline for', value: `at least ${minutes} minute${minutes === 1 ? '' : 's'}`, inline: true },
+  ],
+  timestamp: new Date().toISOString(),
+})) console.log('Admin log posted.');
+let logged = 0;
+for (const channelId of config.modLogChannelIds ?? []) {
+  if (await post(channelId, {
+    color: 0xC9A227,
+    title: '🔴 Emergency moderation started',
+    description: `The bots have been offline for ${minutes} minute${minutes === 1 ? '' : 's'}, so Covenant™ Watchbot gave `
+      + `<@&${config.emergencyRoleId}> to ${given.map((id) => `<@${id}>`).join(', ')}.\n`
+      + 'Until the bots are back, kicks, bans and timeouts use Discord\'s own tools: they have no Exodus case, '
+      + 'and Discord\'s audit log (Server Settings → Audit Log) lists them.',
+    timestamp: new Date().toISOString(),
+  })) logged += 1;
+}
+if (logged) console.log(`Moderator log entries posted: ${logged}.`);
