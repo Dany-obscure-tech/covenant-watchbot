@@ -10,7 +10,7 @@
 //                    optional: adminLogChannelId ("bots down" notice), modLogChannelIds (array: "emergency moderation started")
 // Logs say only what happened, never names or IDs (the run logs of a public repo are public).
 
-const STALE_MINUTES = 10;
+const STALE_MINUTES = 5;
 const API = 'https://discord.com/api/v10';
 const token = process.env.WATCHBOT_TOKEN;
 const config = JSON.parse(process.env.WATCHBOT_CONFIG || '{}');
