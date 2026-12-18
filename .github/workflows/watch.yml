@@ -37,7 +37,7 @@ jobs:
         run: |
           last=$(git log -1 --format=%ct)
           age_days=$(( ($(date +%s) - last) / 86400 ))
-          if [ "$age_days" -lt 0 ]; then
+          if [ "$age_days" -lt 30 ]; then
             echo "Last commit is $age_days days old, no keep-alive needed."
             exit 0
           fi
