@@ -8,8 +8,8 @@ on:
 # If the timers ever stop firing, push any change to this file: GitHub registers schedules on push.
 
 permissions:
-  contents: read
-  actions: write # only for the keep-alive below
+  contents: write # only for the keep-alive commit below
+  actions: write  # only for re-enabling this workflow below
 
 concurrency:
   group: watch
@@ -29,8 +29,26 @@ jobs:
         env:
           WATCHBOT_TOKEN: ${{ secrets.WATCHBOT_TOKEN }}
           WATCHBOT_CONFIG: ${{ secrets.WATCHBOT_CONFIG }}
+      # GitHub switches off workflows in public repos after 60 days without a commit, and a switched-off
+      # workflow also refuses the cron-job.org starts. So when the last commit is over 30 days old, save
+      # a one-line date in keepalive.txt (about once a month). Runs even if the check above failed.
+      - name: Keep-alive commit
+        if: always()
+        run: |
+          last=$(git log -1 --format=%ct)
+          age_days=$(( ($(date +%s) - last) / 86400 ))
+          if [ "$age_days" -lt 0 ]; then
+            echo "Last commit is $age_days days old, no keep-alive needed."
+            exit 0
+          fi
+          date -u +"Keep-alive: %Y-%m-%d %H:%M UTC" > keepalive.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add keepalive.txt
+          git commit -m "Keep-alive (GitHub pauses workflows after 60 days without a commit)"
+          git push
       - name: Keep this workflow enabled
-        if: github.event.schedule == '30 3 1,15 * *'
+        if: always() && github.event.schedule == '30 3 1,15 * *'
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable"
         env:
           GH_TOKEN: ${{ github.token }}
