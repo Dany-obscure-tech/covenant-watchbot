@@ -23,7 +23,6 @@ const STALE_MINUTES = 5;
 const GAP_MINUTES = 15; // a longer wait between two checks is reported in the live log
 const LIVE_LOG_NAME = 'watchbot-live-log';
 const SERVER_LOG_NAME = 'royalnode-live-log';
-const SERVER_STATUS_TITLE = '🖥️ RoyalNode server'; // the start of Exodus's pinned status message's title
 const STATE_URL = 'https://github.com/Dany-obscure-tech/covenant-watchbot#';
 const API = 'https://discord.com/api/v10';
 const COLORS = { online: 0x2ECC71, offline: 0xE74C3C, error: 0xE67E22, brand: 0xC9A227 };
@@ -85,8 +84,9 @@ async function check() {
     console.log('Server log channel not found: nothing to compare, doing nothing.');
     return { state: 'unknown' };
   }
-  const status = (await pinnedMessages(statusChannelId))
-    .find((m) => m.author?.id === config.statusBotId && m.embeds?.[0]?.title?.startsWith(SERVER_STATUS_TITLE));
+  // Exodus pins only its status message there. (Without the Message Content intent other bots' embeds arrive
+  // empty, so the author is all the Watchbot can match on.)
+  const status = (await pinnedMessages(statusChannelId)).find((m) => m.author?.id === config.statusBotId);
   if (!status) {
     console.log('No status message found yet: nothing to compare, doing nothing.');
     return { state: 'unknown' };
