@@ -1,8 +1,9 @@
 // Covenant™ Watchbot: started every 5 minutes by cron-job.org through GitHub (.github/workflows/watch.yml).
-// A main bot edits one status message every 30 seconds while it runs. If that message hasn't been edited for
+// Exodus keeps one pinned status message in #royalnode-live-log (SERVER_LOG_NAME) and edits it every 30 seconds
+// while the bots run. If that message hasn't been edited for
 // STALE_MINUTES, the main bots are down: give the emergency role to everyone with the moderator role and post
 // one alert. The main bot removes the role again once it is back. Needs only Manage Roles + View Channels,
-// plus Read Message History in the status channel and Send Messages in the alert channel.
+// plus Read Message History in the server log channel and Send Messages in the alert channel.
 //
 // Live log: in the channel named LIVE_LOG_NAME the Watchbot keeps one pinned status message that it edits on every
 // check (so a stale "Last check" means the Watchbot itself has stopped), and posts a new message only when something
@@ -12,21 +13,24 @@
 //
 // Settings come from two repository secrets, so nothing about the server is in this public repo:
 //   WATCHBOT_TOKEN   the bot token
-//   WATCHBOT_CONFIG  JSON: guildId, statusChannelId, alertChannelId, moderatorRoleId, emergencyRoleId, statusBotId,
+//   WATCHBOT_CONFIG  JSON: guildId, alertChannelId, moderatorRoleId, emergencyRoleId, statusBotId (Exodus),
 //                    optional: adminLogChannelId ("bots down" notice), modLogChannelIds (array: "emergency moderation started"),
-//                    liveLogChannelId (otherwise the channel named LIVE_LOG_NAME is used)
+//                    liveLogChannelId / serverLogChannelId (otherwise the channels named LIVE_LOG_NAME / SERVER_LOG_NAME);
+//                    statusChannelId (the old #bot-status) is no longer used
 // Logs say only what happened, never names or IDs (the run logs of a public repo are public).
 
 const STALE_MINUTES = 5;
 const GAP_MINUTES = 15; // a longer wait between two checks is reported in the live log
 const LIVE_LOG_NAME = 'watchbot-live-log';
+const SERVER_LOG_NAME = 'royalnode-live-log';
+const SERVER_STATUS_TITLE = '🖥️ RoyalNode server'; // the start of Exodus's pinned status message's title
 const STATE_URL = 'https://github.com/Dany-obscure-tech/covenant-watchbot#';
 const API = 'https://discord.com/api/v10';
 const COLORS = { online: 0x2ECC71, offline: 0xE74C3C, error: 0xE67E22, brand: 0xC9A227 };
 
 const token = process.env.WATCHBOT_TOKEN;
 const config = JSON.parse(process.env.WATCHBOT_CONFIG || '{}');
-for (const key of ['guildId', 'statusChannelId', 'alertChannelId', 'moderatorRoleId', 'emergencyRoleId', 'statusBotId']) {
+for (const key of ['guildId', 'alertChannelId', 'moderatorRoleId', 'emergencyRoleId', 'statusBotId']) {
   if (!config[key]) throw new Error(`WATCHBOT_CONFIG is missing ${key}`);
 }
 if (!token) throw new Error('WATCHBOT_TOKEN is not set');
@@ -72,10 +76,17 @@ async function post(channelId, payload) {
 }
 
 // The check itself. Returns what it found for the live log.
+let statusChannelId = null; // #royalnode-live-log, found in check()
+
 async function check() {
-  // When the status bot last edited (or posted) its message in the status channel.
-  const messages = await api('GET', `/channels/${config.statusChannelId}/messages?limit=20`);
-  const status = messages.find((m) => m.author?.id === config.statusBotId);
+  // When Exodus last edited its pinned status message in #royalnode-live-log.
+  statusChannelId = await channelId(config.serverLogChannelId, SERVER_LOG_NAME);
+  if (!statusChannelId) {
+    console.log('Server log channel not found: nothing to compare, doing nothing.');
+    return { state: 'unknown' };
+  }
+  const status = (await pinnedMessages(statusChannelId))
+    .find((m) => m.author?.id === config.statusBotId && m.embeds?.[0]?.title?.startsWith(SERVER_STATUS_TITLE));
   if (!status) {
     console.log('No status message found yet: nothing to compare, doing nothing.');
     return { state: 'unknown' };
@@ -151,7 +162,7 @@ async function check() {
     embeds: [{
       color: 0xED4245,
       title: '🔴 Bots down',
-      description: 'Exodus stopped updating its status message in <#' + config.statusChannelId + '>, so the bots are offline. '
+      description: 'Exodus stopped updating its status message in <#' + statusChannelId + '>, so the bots are offline. '
         + `Covenant™ Watchbot gave <@&${config.emergencyRoleId}> to ${plural(given.length, 'moderator')}.`,
       fields: [
         { name: 'Went down', value: `about <t:${seen}:f> (<t:${seen}:R>)`, inline: true },
@@ -180,20 +191,30 @@ async function check() {
 
 // ---- Live log ----
 
-async function liveLogChannel() {
-  if (config.liveLogChannelId) return config.liveLogChannelId;
-  const channels = await api('GET', `/guilds/${config.guildId}/channels`);
-  return channels.find((c) => c.type === 0 && c.name === LIVE_LOG_NAME)?.id ?? null;
+let channelList = null;
+// A text channel by its configured ID, or else by name.
+async function channelId(configured, name) {
+  if (configured) return configured;
+  channelList ??= await api('GET', `/guilds/${config.guildId}/channels`);
+  return channelList.find((c) => c.type === 0 && c.name === name)?.id ?? null;
 }
 
-// The Watchbot's own pinned status message (Discord's newer pins list first, then the older one).
-async function findStatusMessage(channelId, meId) {
-  let pinned = [];
+function liveLogChannel() {
+  return channelId(config.liveLogChannelId, LIVE_LOG_NAME);
+}
+
+// A channel's pinned messages (Discord's newer pins list first, then the older one).
+async function pinnedMessages(channelId) {
   try {
-    pinned = (await api('GET', `/channels/${channelId}/messages/pins?limit=50`)).items.map((i) => i.message);
+    return (await api('GET', `/channels/${channelId}/messages/pins?limit=50`)).items.map((i) => i.message);
   } catch {
-    pinned = await api('GET', `/channels/${channelId}/pins`);
+    return api('GET', `/channels/${channelId}/pins`);
   }
+}
+
+// The Watchbot's own pinned status message.
+async function findStatusMessage(channelId, meId) {
+  const pinned = await pinnedMessages(channelId);
   return pinned.find((m) => m.author?.id === meId && m.embeds?.[0]?.url?.startsWith(STATE_URL)) ?? null;
 }
 
@@ -245,7 +266,7 @@ function statusEmbed(result, state, now) {
     url: STATE_URL + new URLSearchParams({
       state: state.state, bots: state.bots ?? '', since: String(state.since ?? ''), checked: String(now), ...(state.error ? { error: state.error } : {}),
     }),
-    description: `Checks every 5 minutes whether Exodus still updates its status in <#${config.statusChannelId}> `
+    description: `Checks every 5 minutes whether Exodus still updates its status in ${statusChannelId ? `<#${statusChannelId}>` : `#${SERVER_LOG_NAME}`} `
       + `(cron-job.org starts it on GitHub). After ${STALE_MINUTES} minutes without an update, Moderators get `
       + `<@&${config.emergencyRoleId}>.\nThis message changes on every check: **if "Last check" is more than `
       + `${GAP_MINUTES} minutes old, the Watchbot itself has stopped.**`,
