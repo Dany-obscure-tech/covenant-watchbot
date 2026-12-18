@@ -20,7 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v5
+      - id: checkout
+        uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -33,7 +34,7 @@ jobs:
       # workflow also refuses the cron-job.org starts. So when the last commit is over 30 days old, save
       # a one-line date in keepalive.txt (about once a month). Runs even if the check above failed.
       - name: Keep-alive commit
-        if: always()
+        if: always() && steps.checkout.outcome == 'success' # needs the files (GitHub sometimes fails to download them)
         run: |
           last=$(git log -1 --format=%ct)
           age_days=$(( ($(date +%s) - last) / 86400 ))
